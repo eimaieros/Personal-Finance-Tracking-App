@@ -88,7 +88,7 @@ def main() -> int:
 
     # De trás para a frente, para que substituir não desloque os índices
     # seguintes.
-    for inicio, fim, valor in sorted(errados, reverse=True):
+    for inicio, fim, _valor in sorted(errados, reverse=True):
         texto = texto[:inicio] + str(real) + texto[fim:]
     README.write_text(texto, encoding="utf-8")
     print(f"contagem: README posto a {real} testes ({len(errados)} sitios)")

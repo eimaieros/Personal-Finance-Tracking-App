@@ -8,14 +8,15 @@ nothing about the program.
 """
 
 import csv
+import dataclasses
 import datetime
 from decimal import Decimal
 
 import pytest
 
-from expense import CATEGORIES, Expense, InvalidExpense, parse_amount, parse_date
+from expense import CATEGORIES, Expense, InvalidExpense, parse_amount
 from expense_tracker import (
-    append, in_month, normalise_category, parse_args, parse_month, read, summarise,
+    append, in_month, parse_args, parse_month, read, summarise,
 )
 
 
@@ -107,7 +108,9 @@ def test_an_expense_refuses_non_finite_amounts(amount):
 
 def test_an_expense_cannot_be_changed_after_it_exists():
     e = Expense(name="x", category="Various", amount=1.0)
-    with pytest.raises(Exception):
+    # The exact error, not any Exception: a typo in the attribute name would
+    # also raise, and the test would pass without proving anything.
+    with pytest.raises(dataclasses.FrozenInstanceError):
         e.amount = 99  # type: ignore[misc]
 
 
@@ -160,7 +163,7 @@ def test_the_header_is_written_exactly_once(tmp_path):
     with ledger.open(encoding="utf-8", newline="") as f:
         linhas = list(csv.reader(f))
     assert linhas[0][0] == "name"
-    assert sum(1 for l in linhas if l and l[0] == "name") == 1
+    assert sum(1 for linha in linhas if linha and linha[0] == "name") == 1
     assert len(linhas) == 4
 
 
