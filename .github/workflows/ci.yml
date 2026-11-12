@@ -12,12 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       # Three points across the supported range rather than every version.
-      # 3.10 is the floor the code actually needs (`X | None` in annotations)
-      # and it goes end-of-life in October 2026 — when it does, it comes out
-      # of this list rather than getting pinned around.
+      # 3.10 left this list in November 2026, a month after its end of life,
+      # as the comment here said it would; 3.11 is the floor now. The code
+      # itself still runs on 3.10 (`X | None` in annotations is all it
+      # needs), but a version nobody tests is not one the badge can claim.
       fail-fast: false
       matrix:
-        python: ["3.10", "3.12", "3.14"]
+        python: ["3.11", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
