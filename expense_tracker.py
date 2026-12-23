@@ -1,9 +1,4 @@
-"""A terminal expense tracker.
-
-Written in February 2025 as one of my first Python programs, and revisited
-since. The revisit is documented in the README: the bugs it had are more
-interesting than the code it is.
-"""
+"""A terminal expense tracker."""
 
 from __future__ import annotations
 
@@ -16,9 +11,7 @@ from pathlib import Path
 
 from expense import CATEGORIES, Expense, InvalidExpense, parse_amount, parse_date
 
-# Next to this file, not next to whatever directory you happened to run it
-# from. The original used a bare "expenses.csv", so running it from anywhere
-# else silently started a second, empty ledger.
+# Next to this file, wherever it is run from.
 LEDGER = Path(__file__).with_name("expenses.csv")
 
 
@@ -29,18 +22,12 @@ USAGE = """Expense tracker.
   python expense_tracker.py --month 2026-07   a specific month
   python expense_tracker.py --all         the whole ledger
 
-The summary defaults to the current month. Before that default existed it
-summed the entire file and divided by today's date, which is correct for
-exactly as long as the file holds one month.
+Without --month or --all, the summary is of this month.
 """
 
 
 def parse_args(argv: list[str]) -> tuple[tuple[int, int] | None, bool] | None:
-    """Return (month, summary_only), or None if the caller asked for help.
-
-    Hand-rolled rather than argparse: four flags do not justify importing a
-    parser, and the error messages here can say what to do instead.
-    """
+    """(month, summary only), or None if it was asked for help."""
     today = datetime.date.today()
     month: tuple[int, int] | None = (today.year, today.month)
     summary_only = False
@@ -67,7 +54,7 @@ def parse_args(argv: list[str]) -> tuple[tuple[int, int] | None, bool] | None:
 
 
 def parse_month(raw: str) -> tuple[int, int]:
-    """`2026-07`, or a message a human can act on."""
+    """"2026-07" as (2026, 7)."""
     try:
         year_s, month_s = raw.strip().split("-")
         year, month = int(year_s), int(month_s)
@@ -108,8 +95,6 @@ def main(argv: list[str] | None = None) -> int:
         added += 1
         print(f"  saved: {expense.name} — {expense.amount:.2f} EUR\n")
 
-    # The original recorded exactly one expense and exited, which made it a
-    # form you filled in once rather than something you would use twice.
     if added:
         print(f"{added} expense{'s' if added != 1 else ''} added.\n")
 
@@ -118,12 +103,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def ask_for_expense() -> Expense | None:
-    """Collect one expense, or None if the user is finished.
-
-    Every prompt loops on bad input instead of raising. The original called
-    `float(input(...))` and `int(input(...))` directly, so a typo ended the
-    program with a traceback and lost whatever the user had already typed.
-    """
+    """One expense, or None when the name is left blank. Asks again after a typo."""
     name = input("Expense name: ").strip()
     if not name:
         return None
@@ -149,21 +129,11 @@ def ask_for_expense() -> Expense | None:
 
 
 def append(expense: Expense, path: Path) -> None:
-    """Write one row, through the csv module.
-
-    THE BUG THIS FIXES. The original wrote the line by hand:
-
-        f.write(f"{expense.name},{expense.amount},{expense.category}\\n")
-
-    An expense called "Almoço, Lisboa" then produced a four-field row that
-    `split(",")` could never read back, and every later summary raised
-    ValueError on it. The file was corrupted permanently by one comma, and
-    nothing warned you. `csv.writer` quotes it; `csv.reader` unquotes it.
-    """
-    novo = not path.exists() or path.stat().st_size == 0
+    """Add a row. Through csv, because a name may have a comma in it."""
+    empty = not path.exists() or path.stat().st_size == 0
     with path.open("a", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
-        if novo:
+        if empty:
             writer.writerow(["name", "amount", "category", "date"])
         writer.writerow([
             expense.name,
@@ -174,27 +144,21 @@ def append(expense: Expense, path: Path) -> None:
 
 
 def read(path: Path) -> list[Expense]:
-    """Read the ledger, skipping rows that cannot be read rather than dying.
-
-    A ledger written by the old version has no header and may contain corrupt
-    rows. Refusing to open the file at all would punish the user for a bug they
-    did not write.
-    """
+    """The ledger. A row that can't be read is skipped, and said so."""
     if not path.exists():
         return []
 
     out: list[Expense] = []
-    with path.open("r", encoding="utf-8", newline="") as f:
-        for row in csv.reader(f):
-            if not row or row[0] == "name":       # header, or a blank line
+    # utf-8-sig: Excel puts a mark at the start of the files it saves.
+    with path.open("r", encoding="utf-8-sig", newline="") as f:
+        for line, row in enumerate(csv.reader(f)):
+            if not row or (line == 0 and row[:2] == ["name", "amount"]):
                 continue
             try:
                 out.append(Expense(
                     name=row[0],
                     category=normalise_category(row[2]),
                     amount=parse_amount(row[1]),
-                    # Column 3 exists only in files written by the current
-                    # version. Rows from the first one keep date=None.
                     date=parse_date(row[3]) if len(row) > 3 else None,
                 ))
             except (IndexError, ValueError, InvalidExpense):
@@ -203,23 +167,18 @@ def read(path: Path) -> list[Expense]:
 
 
 def normalise_category(raw: str) -> str:
-    """Map a stored category onto a current one.
+    """The category a row was stored with, as one of today's.
 
-    The first version prefixed every category with an emoji and padded some of
-    them with two spaces — `"🕶  Clothing"`. Dropping those rows would mean the
-    fix for the CSV bug also silently deleted the ledger it was meant to
-    protect, which is not a fix. Strip anything that is not a letter and match
-    on what is left.
-    """
-    limpo = "".join(c for c in raw if c.isalpha() or c.isspace()).strip()
+    The first version stored "🕶  Clothing", emoji and all."""
+    letters = "".join(c for c in raw if c.isalpha() or c.isspace()).strip()
     for known in CATEGORIES:
-        if limpo.casefold() == known.casefold():
+        if letters.casefold() == known.casefold():
             return known
-    return raw     # unknown; Expense will reject it and the row is skipped
+    return raw  # Expense refuses it
 
 
 def in_month(expenses: list[Expense], year: int, month: int) -> list[Expense]:
-    """The rows belonging to one calendar month."""
+    """The rows of one month."""
     return [
         e for e in expenses
         if e.date is not None and e.date.year == year and e.date.month == month
@@ -227,39 +186,25 @@ def in_month(expenses: list[Expense], year: int, month: int) -> list[Expense]:
 
 
 def summarise(path: Path, month: tuple[int, int] | None = None) -> None:
-    """Print where the money went.
-
-    THE BUG THIS SIGNATURE FIXES.
-
-    The previous version summed the entire file and then divided by today's
-    day of the month to get a daily average. That is right for exactly as long
-    as the ledger contains one month. On a file with six months in it, "per day
-    so far" divided half a year of spending by the twenty-sixth of August, and
-    produced a number that was not wrong so much as meaningless — and it looked
-    perfectly plausible, which is worse.
-
-    The date was already being written to every row. It just was not being read.
-
-    `month=None` means the whole file, which is what `--all` asks for.
-    """
-    todas = read(path)
-    if not todas:
+    """Print where the money went, in one month or in all of them (None)."""
+    everything = read(path)
+    if not everything:
         print("Nothing recorded yet.")
         return
 
     if month is None:
-        expenses, rotulo = todas, "all time"
-        sem_data = 0
+        expenses, label = everything, "all time"
+        undated = 0
     else:
         year, mon = month
-        expenses = in_month(todas, year, mon)
-        rotulo = f"{calendar.month_name[mon]} {year}"
-        sem_data = sum(1 for e in todas if e.date is None)
+        expenses = in_month(everything, year, mon)
+        label = f"{calendar.month_name[mon]} {year}"
+        undated = sum(1 for e in everything if e.date is None)
 
     if not expenses:
-        print(f"Nothing recorded in {rotulo}.")
-        if sem_data:
-            print(f"  ({sem_data} row(s) have no date — try --all.)")
+        print(f"Nothing recorded in {label}.")
+        if undated:
+            print(f"  ({undated} row(s) have no date — try --all.)")
         return
 
     by_category: dict[str, Decimal] = {}
@@ -270,7 +215,7 @@ def summarise(path: Path, month: tuple[int, int] | None = None) -> None:
     largest = max(len(c) for c in by_category)
     largest = max(largest, len("Per day so far"))
 
-    print(f"{rotulo} — {len(expenses)} expense{'s' if len(expenses) != 1 else ''}")
+    print(f"{label} — {len(expenses)} expense{'s' if len(expenses) != 1 else ''}")
     print("By category")
     for category, amount in sorted(by_category.items(), key=lambda kv: -kv[1]):
         share = amount / total * 100
@@ -278,9 +223,7 @@ def summarise(path: Path, month: tuple[int, int] | None = None) -> None:
 
     print(f"\n  {'Total':<{largest}}  {total:>9.2f} EUR")
 
-    # The daily average only means something when the window is one month, and
-    # only up to today within it. Printing it for "all time" would reintroduce
-    # the exact bug this function was rewritten to remove.
+    # A daily average only means something in the month that is under way.
     today = datetime.date.today()
     if month == (today.year, today.month):
         days_in_month = calendar.monthrange(today.year, today.month)[1]
@@ -289,8 +232,8 @@ def summarise(path: Path, month: tuple[int, int] | None = None) -> None:
         if remaining > 0:
             print(f"  {remaining} day{'s' if remaining != 1 else ''} left in the month.")
 
-    if sem_data:
-        print(f"\n  {sem_data} row(s) with no date are not counted here. --all includes them.")
+    if undated:
+        print(f"\n  {undated} row(s) with no date are not counted here. --all includes them.")
 
 
 if __name__ == "__main__":

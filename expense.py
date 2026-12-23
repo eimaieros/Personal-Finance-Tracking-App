@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import datetime
+import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-# The categories, and the order they are offered in. Kept here rather than in
-# the UI because the CSV stores the category name verbatim: change a label and
-# you orphan every row already written under the old one.
+# The ledger stores these names, so renaming one orphans the rows that have it.
 CATEGORIES: tuple[str, ...] = (
     "Various",
     "Leisure",
@@ -27,21 +26,14 @@ class InvalidExpense(ValueError):
 
 @dataclass(frozen=True)
 class Expense:
-    """A single line of spending.
-
-    Frozen because nothing in this program has a reason to mutate one after it
-    exists, and an accidental write is a class of bug that simply cannot happen
-    if the attribute refuses to be set.
-    """
+    """One line of spending."""
 
     name: str
     category: str
     amount: Decimal
 
-    # Optional because a ledger written by the first version has no date
-    # column at all, and refusing to read those rows would mean the fix threw
-    # away the data it existed to protect. Rows without one are simply not
-    # counted when a summary is scoped to a month.
+    # None for a row from before the ledger had dates. It counts for --all, and
+    # for no month.
     date: datetime.date | None = None
 
     def __post_init__(self) -> None:
@@ -58,21 +50,14 @@ class Expense:
         object.__setattr__(self, "amount", amount)
 
     def __repr__(self) -> str:
-        # The original printed a dollar sign here while the summary printed
-        # euros. A program that reports two currencies for the same number is
-        # worse than one that reports the wrong one, because you cannot tell
-        # which of the two is the mistake.
-        quando = f", {self.date.isoformat()}" if self.date else ""
-        return f"<Expense: {self.name}, {self.category}, {self.amount:.2f} EUR{quando}>"
+        when = f", {self.date.isoformat()}" if self.date else ""
+        return f"<Expense: {self.name}, {self.category}, {self.amount:.2f} EUR{when}>"
 
 
 def normalise_amount(value: object) -> Decimal:
-    """Return a finite, positive monetary value rounded to one cent.
+    """A positive amount of money, rounded to the cent.
 
-    Floats are converted through their human-readable decimal form rather
-    than their binary expansion.  That keeps callers from the first version
-    working without letting ``0.1 + 0.2`` leak into the ledger.
-    """
+    A float is read the way it prints, so 0.1 + 0.2 is 0.30."""
     if isinstance(value, bool):
         raise InvalidExpense("An amount has to be a number.")
     try:
@@ -91,17 +76,17 @@ def normalise_amount(value: object) -> Decimal:
 
 
 def parse_amount(raw: str) -> Decimal:
-    """Read an amount the way a person in Portugal would type it.
+    """An amount as people type it: 25,50 or 25.50, 1.234,56 or 1,234.56, 25,50 €.
 
-    `Decimal("25,50")` raises. Half the world writes decimals with a comma, and
-    the original crashed with a traceback on the most natural input a
-    Portuguese user could give it. Thousands separators are stripped for the
-    same reason.
-    """
+    "1.234" is refused. In Portugal that is a thousand and something, elsewhere it is
+    1 and a bit, and a wrong guess would go into the ledger without a sound."""
     cleaned = raw.strip().replace(" ", "").replace("€", "")
 
+    if re.fullmatch(r"\d{1,3}[.,]\d{3}", cleaned):
+        whole = cleaned.replace(".", "").replace(",", "")
+        raise InvalidExpense(f"{raw.strip()!r} could be read two ways. Type {whole} if it is that much.")
     if "," in cleaned and "." in cleaned:
-        # 1.234,56 or 1,234.56 — whichever separator comes last is the decimal.
+        # The separator that comes last is the decimal one.
         if cleaned.rfind(",") > cleaned.rfind("."):
             cleaned = cleaned.replace(".", "").replace(",", ".")
         else:
@@ -117,12 +102,7 @@ def parse_amount(raw: str) -> Decimal:
 
 
 def parse_date(raw: str) -> datetime.date | None:
-    """Read the date column, or admit there isn't one.
-
-    Returns None rather than raising: a row from the first version has three
-    fields and no date, and that row is still a real expense. The only thing a
-    missing date costs is inclusion in a month-scoped summary.
-    """
+    """The date of a row, or None: the first version of the ledger had no dates."""
     raw = (raw or "").strip()
     if not raw:
         return None
