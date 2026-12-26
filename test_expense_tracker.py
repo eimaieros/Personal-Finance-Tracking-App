@@ -7,9 +7,10 @@ from decimal import Decimal
 
 import pytest
 
+import expense_tracker
 from expense import CATEGORIES, Expense, InvalidExpense, parse_amount
 from expense_tracker import (
-    append, in_month, parse_args, parse_month, read, summarise,
+    append, in_month, main, parse_args, parse_month, read, summarise,
 )
 
 
@@ -25,16 +26,24 @@ def test_a_comma_in_the_name_survives_a_round_trip(tmp_path):
     assert back.category == "Restaurants"
 
 
-@pytest.mark.parametrize("nome", [
+@pytest.mark.parametrize("name", [
     'Café "do canto"',
     "Livro; e caderno",
     "Multi\nlinha",
 ])
-def test_awkward_names_survive_a_round_trip(tmp_path, nome):
+def test_awkward_names_survive_a_round_trip(tmp_path, name):
     ledger = tmp_path / "expenses.csv"
-    append(Expense(name=nome, category="Various", amount=1.0), ledger)
+    append(Expense(name=name, category="Various", amount=1.0), ledger)
     (back,) = read(ledger)
-    assert back.name == nome
+    assert back.name == name
+
+
+def test_a_ledger_whose_last_line_has_no_end_keeps_both_rows(tmp_path):
+    """Saved by hand in an editor that doesn't add one."""
+    ledger = tmp_path / "expenses.csv"
+    ledger.write_text("name,amount,category,date\nPão,0.90,Supermarket,2026-07-14", encoding="utf-8")
+    append(Expense(name="Café", category="Restaurants", amount=1.2), ledger)
+    assert [(e.name, e.date is None) for e in read(ledger)] == [("Pão", False), ("Café", False)]
 
 
 # --- Amounts ---
@@ -47,6 +56,11 @@ def test_awkward_names_survive_a_round_trip(tmp_path, nome):
     ("1.234,56", Decimal("1234.56")),
     ("1,234.56", Decimal("1234.56")),
     ("7", Decimal("7.00")),
+    ("25,50 EUR", Decimal("25.50")),
+    ("0,125", Decimal("0.13")),
+    # Copied from a bank's website, with spaces that don't break.
+    ("1\u00a0234,56\u00a0€", Decimal("1234.56")),
+    ("1\u202f234,56\u202f€", Decimal("1234.56")),
 ])
 def test_amounts_are_read_the_way_people_write_them(raw, expected):
     assert parse_amount(raw) == expected
@@ -109,6 +123,25 @@ def test_an_expense_cannot_be_changed_after_it_exists():
 def test_the_repr_uses_one_currency():
     r = repr(Expense(name="x", category="Various", amount=1.0))
     assert "EUR" in r and "$" not in r
+
+
+# --- The conversation ---
+
+@pytest.mark.parametrize("key", [EOFError, KeyboardInterrupt])
+def test_stopping_halfway_keeps_what_was_saved(tmp_path, monkeypatch, capsys, key):
+    answers = iter(["Café", "1,20", "4", "Pão"])
+
+    def typed(prompt=""):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise key from None
+
+    monkeypatch.setattr("builtins.input", typed)
+    monkeypatch.setattr(expense_tracker, "LEDGER", tmp_path / "expenses.csv")
+    assert main([]) == 0
+    assert [e.name for e in read(tmp_path / "expenses.csv")] == ["Café"]
+    assert "1 expense added." in capsys.readouterr().out
 
 
 # --- Ledgers from the first version, or edited by hand ---

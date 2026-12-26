@@ -80,9 +80,10 @@ def parse_amount(raw: str) -> Decimal:
 
     "1.234" is refused. In Portugal that is a thousand and something, elsewhere it is
     1 and a bit, and a wrong guess would go into the ledger without a sound."""
-    cleaned = raw.strip().replace(" ", "").replace("€", "")
+    # \s has the spaces that don't break too. A bank's website is full of them.
+    cleaned = re.sub(r"\s|€|EUR", "", raw, flags=re.IGNORECASE)
 
-    if re.fullmatch(r"\d{1,3}[.,]\d{3}", cleaned):
+    if re.fullmatch(r"[1-9]\d{0,2}[.,]\d{3}", cleaned):
         whole = cleaned.replace(".", "").replace(",", "")
         raise InvalidExpense(f"{raw.strip()!r} could be read two ways. Type {whole} if it is that much.")
     if "," in cleaned and "." in cleaned:

@@ -88,7 +88,11 @@ def main(argv: list[str] | None = None) -> int:
 
     added = 0
     while True:
-        expense = ask_for_expense()
+        try:
+            expense = ask_for_expense()
+        except (EOFError, KeyboardInterrupt):  # Ctrl+D and Ctrl+C stop it too
+            print("\n")
+            break
         if expense is None:
             break
         append(expense, LEDGER)
@@ -130,11 +134,14 @@ def ask_for_expense() -> Expense | None:
 
 def append(expense: Expense, path: Path) -> None:
     """Add a row. Through csv, because a name may have a comma in it."""
-    empty = not path.exists() or path.stat().st_size == 0
+    before = path.read_bytes() if path.exists() else b""
     with path.open("a", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
-        if empty:
+        if not before:
             writer.writerow(["name", "amount", "category", "date"])
+        elif not before.endswith(b"\n"):
+            # Not every editor ends the last line, and this row would become part of it.
+            f.write("\r\n")
         writer.writerow([
             expense.name,
             f"{expense.amount:.2f}",

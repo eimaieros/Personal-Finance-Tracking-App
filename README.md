@@ -32,8 +32,9 @@ python expense_tracker.py --all              # of everything
 ## Things it is careful with
 
 - **Amounts as people type them.** `25,50`, `25.50`, `1.234,56` and `25,50 €` all
-  work. `1.234` doesn't: here it is a thousand and something, elsewhere it is 1
-  and a bit, so it asks again instead of guessing.
+  work, typed or copied from a bank's website. `1.234` doesn't: here it is a
+  thousand and something, elsewhere it is 1 and a bit, so it asks again instead of
+  guessing.
 - **Cents.** Amounts are `Decimal`, rounded once, so `0.10 + 0.20` is `0.30`.
 - **The file.** A name may have commas, quotes and line breaks in it. A row that
   can't be read is skipped, and it says which. A file that Excel has saved still
